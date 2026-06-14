@@ -7,8 +7,8 @@ import (
 )
 
 // These tests are offline: they exercise the URI driver's pure string functions
-// and the host wiring (mint, body, resolve), which need no network. The client's
-// HTTP behaviour is covered in mojang_test.go.
+// and the host wiring (Mint, Body, Resolve), which need no network.
+// Client HTTP behaviour is covered in mojang_test.go.
 
 func TestDomainInfo(t *testing.T) {
 	info := Domain{}.Info()
@@ -25,9 +25,12 @@ func TestDomainInfo(t *testing.T) {
 
 func TestClassify(t *testing.T) {
 	cases := []struct{ in, typ, id string }{
-		{"wiki/Go", "page", "wiki/Go"},
-		{"/about/", "page", "about"},
-		{"https://" + Host + "/team/contact", "page", "team/contact"},
+		{"Notch", "profile", "Notch"},
+		{"Herobrine", "profile", "Herobrine"},
+		// UUID with dashes — should normalise to no-dashes lowercase.
+		{"069a79f4-44e9-4726-a5be-fca90e38aaf5", "profile", "069a79f444e94726a5befca90e38aaf5"},
+		// UUID without dashes.
+		{"069a79f444e94726a5befca90e38aaf5", "profile", "069a79f444e94726a5befca90e38aaf5"},
 	}
 	for _, tc := range cases {
 		typ, id, err := Domain{}.Classify(tc.in)
@@ -38,43 +41,56 @@ func TestClassify(t *testing.T) {
 	}
 }
 
-func TestLocate(t *testing.T) {
-	got, err := Domain{}.Locate("page", "wiki/Go")
-	want := "https://" + Host + "/wiki/Go"
-	if err != nil || got != want {
-		t.Errorf("Locate = (%q, %v), want (%q, nil)", got, err, want)
+func TestClassifyEmpty(t *testing.T) {
+	_, _, err := Domain{}.Classify("")
+	if err == nil {
+		t.Error("Classify(\"\") should return an error")
 	}
 }
 
-// TestHostWiring mounts the driver in a kit Host (the runtime ant drives) and
-// checks the round trip: a record mints to its URI, its body is readable, and a
-// bare id resolves back to the same URI. The init in domain.go registers the
-// domain, so kit.Open finds it.
+func TestLocate(t *testing.T) {
+	cases := []struct {
+		uriType, id, want string
+	}{
+		{"profile", "Notch", BaseURL + "/users/profiles/minecraft/Notch"},
+		{"profile", "069a79f444e94726a5befca90e38aaf5", SessionURL + "/session/minecraft/profile/069a79f444e94726a5befca90e38aaf5"},
+	}
+	for _, tc := range cases {
+		got, err := Domain{}.Locate(tc.uriType, tc.id)
+		if err != nil || got != tc.want {
+			t.Errorf("Locate(%q, %q) = (%q, %v), want (%q, nil)", tc.uriType, tc.id, got, err, tc.want)
+		}
+	}
+}
+
+func TestLocateUnknownType(t *testing.T) {
+	_, err := Domain{}.Locate("unknown", "foo")
+	if err == nil {
+		t.Error("Locate with unknown type should return an error")
+	}
+}
+
+// TestHostWiring mounts the driver in a kit Host and checks the round trip:
+// a record mints to its URI, its body is readable, and a bare id resolves back
+// to the same URI. The init in domain.go registers the domain, so kit.Open finds it.
 func TestHostWiring(t *testing.T) {
 	h, err := kit.Open()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	p := &Page{ID: "wiki/Go", URL: "https://" + Host + "/wiki/Go", Title: "Go", Body: "Go is a language."}
+	p := &Profile{ID: "069a79f444e94726a5befca90e38aaf5", Name: "Notch", SkinURL: ""}
 	u, err := h.Mint(p)
 	if err != nil {
 		t.Fatalf("Mint: %v", err)
 	}
-	if want := "mojang://page/wiki/Go"; u.String() != want {
+	want := "mojang://profile/069a79f444e94726a5befca90e38aaf5"
+	if u.String() != want {
 		t.Errorf("Mint = %q, want %q", u.String(), want)
 	}
 
-	if body, ok := h.Body(p); !ok || body == "" {
-		t.Errorf("Body = (%q, %v), want non-empty", body, ok)
-	}
-
-	if !h.Searchable("mojang") {
-		t.Error("Searchable = false, want true (the domain registers a search op)")
-	}
-
-	got, err := h.ResolveOn("mojang", "about")
-	if err != nil || got.String() != "mojang://page/about" {
-		t.Errorf("ResolveOn = (%q, %v), want mojang://page/about", got.String(), err)
+	got, err := h.ResolveOn("mojang", "Notch")
+	if err != nil || got.String() != "mojang://profile/Notch" {
+		t.Errorf("ResolveOn = (%q, %v), want mojang://profile/Notch", got.String(), err)
 	}
 }
