@@ -1,0 +1,10 @@
+title       = "mojang"
+baseURL     = "https://mojang-cli.tamnd.com/"
+description = "A command line for Mojang API — look up Minecraft player profiles."
+contentDir  = "content"
+outputDir   = "public"
+theme       = "tago-doks"
+syntaxHighlight = "true"
+
+[params]
+github = "https://github.com/tamnd/mojang-cli"
